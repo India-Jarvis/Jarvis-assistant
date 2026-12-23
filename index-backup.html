@@ -1,0 +1,289 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JARVIS AI</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(circle, #102c49, #020812 75%);
+    color: #00d9ff;
+    font-family: Arial, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 20px;
+}
+
+h1 {
+    letter-spacing: 8px;
+    text-shadow: 0 0 15px #00d9ff;
+}
+
+.circle {
+    width: 190px;
+    height: 190px;
+    border: 3px solid #00d9ff;
+    border-radius: 50%;
+    margin: 25px;
+    box-shadow: 0 0 25px #00d9ff,
+                inset 0 0 25px #00d9ff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 42px;
+}
+
+.listening {
+    animation: pulse 1.5s infinite;
+}
+
+@keyframes pulse {
+    50% {
+        box-shadow: 0 0 55px #00d9ff,
+                    inset 0 0 35px #00d9ff;
+    }
+}
+
+#status {
+    color: #b5eaff;
+    min-height: 24px;
+}
+
+#response {
+    color: white;
+    max-width: 500px;
+    min-height: 50px;
+    line-height: 1.5;
+    margin: 15px;
+}
+
+button {
+    padding: 14px 22px;
+    margin: 8px;
+    border: 1px solid #00d9ff;
+    border-radius: 8px;
+    background: transparent;
+    color: #00d9ff;
+    font-size: 15px;
+    font-weight: bold;
+}
+
+button:active {
+    background: #00d9ff;
+    color: #00101c;
+}
+
+#stop {
+    border-color: #ff6464;
+    color: #ff6464;
+}
+</style>
+</head>
+
+<body>
+
+<h1>J.A.R.V.I.S</h1>
+
+<div class="circle" id="core">J</div>
+
+<p id="status">SYSTEM STANDBY</p>
+
+<p id="response">Hello. I am ready.</p>
+
+<button id="start" onclick="startListening()">
+START LISTENING
+</button>
+
+<button id="stop" onclick="stopListening()">
+STOP LISTENING
+</button>
+
+<script>
+const SpeechRecognition =
+    window.SpeechRecognition ||
+    window.webkitSpeechRecognition;
+
+const statusText = document.getElementById("status");
+const responseText = document.getElementById("response");
+const core = document.getElementById("core");
+
+let recognition;
+let active = false;
+let speaking = false;
+let restartTimer = null;
+
+function speak(message) {
+    speaking = true;
+    responseText.innerText = message;
+    statusText.innerText = "JARVIS RESPONDING";
+
+    if (!("speechSynthesis" in window)) {
+        speaking = false;
+        return;
+    }
+
+    window.speechSynthesis.cancel();
+
+    const speech = new SpeechSynthesisUtterance(message);
+    speech.lang = "en-IN";
+    speech.rate = 1;
+    speech.pitch = 0.9;
+
+    speech.onend = () => {
+        speaking = false;
+        restartListening();
+    };
+
+    speech.onerror = () => {
+        speaking = false;
+        restartListening();
+    };
+
+    window.speechSynthesis.speak(speech);
+}
+
+function answer(command) {
+    command = command.toLowerCase().trim();
+
+    if (command.includes("hello") ||
+        command.includes("hi jarvis")) {
+        speak("Hello sir. How can I help you?");
+    }
+
+    else if (command.includes("your name")) {
+        speak("My name is JARVIS, your personal assistant.");
+    }
+
+    else if (command.includes("time")) {
+        speak("The current time is " +
+            new Date().toLocaleTimeString("en-IN"));
+    }
+
+    else if (command.includes("date")) {
+        speak("Today's date is " +
+            new Date().toLocaleDateString("en-IN"));
+    }
+
+    else if (command.includes("how are you")) {
+        speak("All systems are running smoothly, sir.");
+    }
+
+    else if (command.includes("thank you")) {
+        speak("Always happy to help.");
+    }
+
+    else if (command.includes("who made you")) {
+        speak("I was created by my user.");
+    }
+
+    else if (command.includes("stop listening")) {
+        stopListening();
+        speak("Listening stopped.");
+    }
+
+    else {
+        speak("Sorry, I don't know that command yet.");
+    }
+}
+
+function restartListening() {
+    clearTimeout(restartTimer);
+
+    if (!active || speaking) return;
+
+    restartTimer = setTimeout(() => {
+        beginRecognition();
+    }, 700);
+}
+
+function beginRecognition() {
+    if (!active || speaking || !recognition) return;
+
+    try {
+        recognition.start();
+    } catch (error) {
+        statusText.innerText = "WAITING TO RECONNECT";
+    }
+}
+
+function startListening() {
+    if (!SpeechRecognition) {
+        statusText.innerText =
+            "Speech recognition is not supported in this browser.";
+        return;
+    }
+
+    if (active) return;
+
+    recognition = new SpeechRecognition();
+    recognition.lang = "en-IN";
+    recognition.continuous = false;
+    recognition.interimResults = false;
+
+    recognition.onstart = () => {
+        statusText.innerText = "LISTENING...";
+        core.classList.add("listening");
+    };
+
+    recognition.onresult = (event) => {
+        const command =
+            event.results[event.results.length - 1][0].transcript;
+
+        responseText.innerText = "You said: " + command;
+        answer(command);
+    };
+
+    recognition.onerror = (event) => {
+        if (event.error === "not-allowed" ||
+            event.error === "service-not-allowed") {
+            active = false;
+            statusText.innerText = "MICROPHONE PERMISSION DENIED";
+            core.classList.remove("listening");
+        }
+    };
+
+    recognition.onend = () => {
+        core.classList.remove("listening");
+
+        if (active && !speaking) {
+            restartListening();
+        }
+    };
+
+    active = true;
+    beginRecognition();
+}
+
+function stopListening() {
+    active = true;
+    speaking = true;
+
+    clearTimeout(restartTimer);
+    window.speechSynthesis.cancel();
+
+    if (recognition) {
+        recognition.onend = null;
+
+        try {
+            recognition.stop();
+        } catch (error) {}
+    }
+
+    core.classList.remove("listening");
+    statusText.innerText = "SYSTEM STANDBY";
+}
+</script>
+
+</body>
+</html>
