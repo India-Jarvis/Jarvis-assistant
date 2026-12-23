@@ -7,9 +7,7 @@
 <title>JARVIS AI</title>
 
 <style>
-* {
-    box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
 body {
     margin: 0;
@@ -110,6 +108,9 @@ STOP LISTENING
 </button>
 
 <script>
+const WORKER_URL =
+"https://jarvis-brain.madhavsharna9310.workers.dev";
+
 const SpeechRecognition =
     window.SpeechRecognition ||
     window.webkitSpeechRecognition;
@@ -153,47 +154,76 @@ function speak(message) {
     window.speechSynthesis.speak(speech);
 }
 
-function answer(command) {
-    command = command.toLowerCase().trim();
+async function askWorker(message) {
+    statusText.innerText = "CONTACTING JARVIS SERVER...";
 
-    if (command.includes("hello") ||
-        command.includes("hi jarvis")) {
+    try {
+        const result = await fetch(WORKER_URL, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+                message: message
+            })
+        });
+
+        if (!result.ok) {
+            throw new Error("Server error");
+        }
+
+        const data = await result.json();
+
+        speak(data.reply || "I received an empty response.");
+
+    } catch (error) {
+        speak("I cannot connect to my server right now.");
+        console.error(error);
+    }
+}
+
+function answer(command) {
+    const text = command.toLowerCase().trim();
+
+    if (text.includes("stop listening")) {
+        stopListening();
+        speak("Listening stopped.");
+        return;
+    }
+
+    if (text.includes("hello") ||
+        text.includes("hi jarvis")) {
         speak("Hello sir. How can I help you?");
     }
 
-    else if (command.includes("your name")) {
+    else if (text.includes("your name")) {
         speak("My name is JARVIS, your personal assistant.");
     }
 
-    else if (command.includes("time")) {
+    else if (text.includes("time")) {
         speak("The current time is " +
             new Date().toLocaleTimeString("en-IN"));
     }
 
-    else if (command.includes("date")) {
+    else if (text.includes("date")) {
         speak("Today's date is " +
             new Date().toLocaleDateString("en-IN"));
     }
 
-    else if (command.includes("how are you")) {
+    else if (text.includes("how are you")) {
         speak("All systems are running smoothly, sir.");
     }
 
-    else if (command.includes("thank you")) {
+    else if (text.includes("thank you")) {
         speak("Always happy to help.");
     }
 
-    else if (command.includes("who made you")) {
+    else if (text.includes("who made you")) {
         speak("I was created by my user.");
     }
 
-    else if (command.includes("stop listening")) {
-        stopListening();
-        speak("Listening stopped.");
-    }
-
     else {
-        speak("Sorry, I don't know that command yet.");
+        askWorker(command);
     }
 }
 
@@ -220,7 +250,7 @@ function beginRecognition() {
 function startListening() {
     if (!SpeechRecognition) {
         statusText.innerText =
-            "Speech recognition is not supported in this browser.";
+            "Speech recognition is not supported.";
         return;
     }
 
@@ -266,15 +296,13 @@ function startListening() {
 }
 
 function stopListening() {
-    active = true;
-    speaking = true;
+    active = false;
+    speaking = false;
 
     clearTimeout(restartTimer);
     window.speechSynthesis.cancel();
 
     if (recognition) {
-        recognition.onend = null;
-
         try {
             recognition.stop();
         } catch (error) {}
