@@ -64,6 +64,7 @@ h1 {
     min-height: 50px;
     line-height: 1.5;
     margin: 15px;
+    overflow-wrap: anywhere;
 }
 
 button {
@@ -86,6 +87,11 @@ button:active {
     border-color: #ff6464;
     color: #ff6464;
 }
+
+#clear {
+    border-color: #aaa;
+    color: #aaa;
+}
 </style>
 </head>
 
@@ -107,7 +113,12 @@ START LISTENING
 STOP LISTENING
 </button>
 
+<button id="clear" onclick="clearMemory()">
+CLEAR MEMORY
+</button>
+
 <script>
+
 const WORKER_URL =
 "https://jarvis-brain.madhavsharna9310.workers.dev";
 
@@ -119,24 +130,32 @@ const statusText = document.getElementById("status");
 const responseText = document.getElementById("response");
 const core = document.getElementById("core");
 
-let recognition;
+let recognition = null;
 let active = false;
 let speaking = false;
+let busy = false;
 let restartTimer = null;
 
+// Conversation memory for this browser session
+let conversation = [];
+
 function speak(message) {
+    if (!active) return;
+
     speaking = true;
     responseText.innerText = message;
     statusText.innerText = "JARVIS RESPONDING";
 
     if (!("speechSynthesis" in window)) {
         speaking = false;
+        restartListening();
         return;
     }
 
     window.speechSynthesis.cancel();
 
     const speech = new SpeechSynthesisUtterance(message);
+
     speech.lang = "en-IN";
     speech.rate = 1;
     speech.pitch = 0.9;
@@ -154,91 +173,130 @@ function speak(message) {
     window.speechSynthesis.speak(speech);
 }
 
-async function askWorker(message) {
-    statusText.innerText = "CONTACTING JARVIS SERVER...";
+async function askAI(message) {
+
+    if (busy) return;
+
+    busy = true;
+    speaking = true;
+
+    conversation.push({
+        role: "user",
+        content: message
+    });
+
+    // Keep the most recent 24 messages
+    if (conversation.length > 24) {
+        conversation = conversation.slice(-24);
+    }
+
+    statusText.innerText = "THINKING...";
+    responseText.innerText = "Processing your request...";
 
     try {
+
         const result = await fetch(WORKER_URL, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json"
             },
             body: JSON.stringify({
-                message: message
+                messages: conversation
             })
         });
 
         if (!result.ok) {
-            throw new Error("Server error");
+            throw new Error("Server returned " + result.status);
         }
 
         const data = await result.json();
 
-        speak(data.reply || "I received an empty response.");
+        if (!data.reply) {
+            throw new Error("Empty AI response");
+        }
+
+        conversation.push({
+            role: "assistant",
+            content: data.reply
+        });
+
+        if (conversation.length > 24) {
+            conversation = conversation.slice(-24);
+        }
+
+        busy = false;
+        speaking = false;
+
+        if (active) {
+            speak(data.reply);
+        }
 
     } catch (error) {
-        speak("I cannot connect to my server right now.");
+
+        busy = false;
+        speaking = false;
+
         console.error(error);
+
+        if (active) {
+            speak("Sorry sir. I am having trouble connecting to my AI brain.");
+        } else {
+            statusText.innerText = "CONNECTION ERROR";
+        }
     }
 }
 
 function answer(command) {
+
     const text = command.toLowerCase().trim();
+
+    if (!text) return;
 
     if (text.includes("stop listening")) {
         stopListening();
-        speak("Listening stopped.");
+        responseText.innerText = "Listening stopped.";
         return;
     }
 
-    if (text.includes("hello") ||
-        text.includes("hi jarvis")) {
-        speak("Hello sir. How can I help you?");
+    if (text.includes("clear memory")) {
+        clearMemory();
+        speak("Conversation memory cleared.");
+        return;
     }
 
-    else if (text.includes("your name")) {
-        speak("My name is JARVIS, your personal assistant.");
-    }
+    if (text === "time" ||
+        text.includes("what time is it")) {
 
-    else if (text.includes("time")) {
         speak("The current time is " +
             new Date().toLocaleTimeString("en-IN"));
+        return;
     }
 
-    else if (text.includes("date")) {
+    if (text === "date" ||
+        text.includes("today's date")) {
+
         speak("Today's date is " +
             new Date().toLocaleDateString("en-IN"));
+        return;
     }
 
-    else if (text.includes("how are you")) {
-        speak("All systems are running smoothly, sir.");
-    }
-
-    else if (text.includes("thank you")) {
-        speak("Always happy to help.");
-    }
-
-    else if (text.includes("who made you")) {
-        speak("I was created by my user.");
-    }
-
-    else {
-        askWorker(command);
-    }
+    askAI(command);
 }
 
 function restartListening() {
+
     clearTimeout(restartTimer);
 
-    if (!active || speaking) return;
+    if (!active || speaking || busy) return;
 
     restartTimer = setTimeout(() => {
         beginRecognition();
-    }, 700);
+    }, 800);
 }
 
 function beginRecognition() {
-    if (!active || speaking || !recognition) return;
+
+    if (!active || speaking || busy || !recognition) return;
 
     try {
         recognition.start();
@@ -248,15 +306,17 @@ function beginRecognition() {
 }
 
 function startListening() {
+
     if (!SpeechRecognition) {
         statusText.innerText =
-            "Speech recognition is not supported.";
+            "SPEECH RECOGNITION NOT SUPPORTED";
         return;
     }
 
     if (active) return;
 
     recognition = new SpeechRecognition();
+
     recognition.lang = "en-IN";
     recognition.continuous = false;
     recognition.interimResults = false;
@@ -267,16 +327,20 @@ function startListening() {
     };
 
     recognition.onresult = (event) => {
+
         const command =
             event.results[event.results.length - 1][0].transcript;
 
         responseText.innerText = "You said: " + command;
+
         answer(command);
     };
 
     recognition.onerror = (event) => {
+
         if (event.error === "not-allowed" ||
             event.error === "service-not-allowed") {
+
             active = false;
             statusText.innerText = "MICROPHONE PERMISSION DENIED";
             core.classList.remove("listening");
@@ -284,9 +348,10 @@ function startListening() {
     };
 
     recognition.onend = () => {
+
         core.classList.remove("listening");
 
-        if (active && !speaking) {
+        if (active && !speaking && !busy) {
             restartListening();
         }
     };
@@ -296,10 +361,12 @@ function startListening() {
 }
 
 function stopListening() {
+
     active = false;
     speaking = false;
 
     clearTimeout(restartTimer);
+
     window.speechSynthesis.cancel();
 
     if (recognition) {
@@ -311,6 +378,17 @@ function stopListening() {
     core.classList.remove("listening");
     statusText.innerText = "SYSTEM STANDBY";
 }
+
+function clearMemory() {
+
+    conversation = [];
+
+    responseText.innerText =
+        "Conversation memory cleared.";
+
+    statusText.innerText = "MEMORY CLEARED";
+}
+
 </script>
 
 </body>
